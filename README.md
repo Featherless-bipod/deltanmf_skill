@@ -17,6 +17,20 @@ DeltaNMF is a neural-network reformulation of non-negative matrix factorization 
 - **Two-stage case-control modeling:** explicitly separates *shifted usage of shared programs* from *emergence of novel case-specific programs*
 
 
+## Use as an agent skill (Claude Code, Codex, etc.)
+This repo is an [Agent Skill](https://agentskills.io): `SKILL.md` tells the agent how to inspect your `.h5ad`, choose one- vs two-stage, sweep K for each stage, and run DeltaNMF via `scripts/`.
+
+```bash
+# Claude Code
+git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.claude/skills/deltanmf
+# Codex
+git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.codex/skills/deltanmf
+pip install -r ~/.claude/skills/deltanmf/requirements.txt   # or the Codex path
+```
+For any other agent, clone the repo and point the agent at `SKILL.md` (`AGENTS.md` already does this). Then ask, for example: *"Run DeltaNMF on data/screen.h5ad."*
+
+---
+
 ## Input
 DeltaNMF expects expression matrices in **genes × cells** orientation:
 
