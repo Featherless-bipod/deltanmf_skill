@@ -25,7 +25,7 @@ This repo is an [Agent Skill](https://agentskills.io): `SKILL.md` tells the agen
 git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.claude/skills/deltanmf
 # Codex
 git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.codex/skills/deltanmf
-pip install -r ~/.claude/skills/deltanmf/requirements.txt   # or the Codex path
+bash ~/.claude/skills/deltanmf/scripts/setup_env.sh   # isolated .venv with requirements.txt (or the Codex path)
 ```
 For any other agent, clone the repo and point the agent at `SKILL.md` (`AGENTS.md` already does this). Then ask, for example: *"Run DeltaNMF on data/screen.h5ad."*
 
@@ -46,7 +46,7 @@ If you start from an `.h5ad`, `deltanmf/io.py::h5ad_to_npy(...)` will:
 
 ---
 ## Quickstart: One-Stage (Control-Only)
-Edit `scripts/run_onestage.py` and set:
+Edit `arc/example_scripts/run_onestage.py` and set:
 - `h5ad_path`
 - `out`
 - `ntc_key`, `condition_key`
@@ -55,7 +55,7 @@ Edit `scripts/run_onestage.py` and set:
 
 Then run:
 ```bash
-python scripts/run_onestage.py
+python arc/example_scripts/run_onestage.py
 ```
 
 If you're calling the API directly, stage-1 NTC fitting can run in either mode:
@@ -63,7 +63,7 @@ If you're calling the API directly, stage-1 NTC fitting can run in either mode:
 - minibatch over cells: `use_minibatch_ntc=True` and `minibatch_size_ntc=40960` (or your preferred size)
 
 ## Quickstart: Two-Stage (Case-Control)
-Edit `scripts/run_twostage.py` and set:
+Edit `arc/example_scripts/run_twostage.py` and set:
 - `h5ad_path`
 - `out`
 - `ntc_key`, `condition_key`, and optionally `case_key`
@@ -72,7 +72,7 @@ Edit `scripts/run_twostage.py` and set:
 
 Then run:
 ```bash
-python scripts/run_twostage.py
+python arc/example_scripts/run_twostage.py
 ```
 
 Two-stage has the same stage-1 option:

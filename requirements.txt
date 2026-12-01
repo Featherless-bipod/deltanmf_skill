@@ -6,3 +6,7 @@ scikit-learn
 tqdm
 anndata
 h5py
+scanpy
+gseapy
+matplotlib
+seaborn

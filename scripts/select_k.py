@@ -11,6 +11,9 @@ Usage:
   python scripts/select_k.py --h5ad data.h5ad --condition-key condition --ntc-key NTC \
       --stage 1 --k1-grid 5,10,15,20,30,40 --out kselect/
   python scripts/select_k.py ... --stage 2 --k1 20 --k2-grid 2,5,10,15,20 --out kselect/
+  python scripts/select_k.py ... --stage all --k1-grid 10,15,20,30,45,60 --ratio 1:2 --out kselect/
+Every result JSON carries `recommended_K` (see pick_k); `--stage all` sweeps control+case cells
+together for a total K and splits it into K1:K2 by `--ratio` (control:case, default 1:2).
 """
 import argparse
 import json
@@ -49,6 +52,26 @@ def sweep(X, grid, n_reps, epochs, seed, label):
     return rows
 
 
+def pick_k(rows):
+    """Highest local stability peak; within 0.02 of it, the smaller K. Flags a best K at the grid top."""
+    st = [r["stability"] for r in rows]
+    peaks = [i for i in range(len(rows)) if (i == 0 or st[i] >= st[i - 1]) and (i == len(rows) - 1 or st[i] >= st[i + 1])]
+    best = max(st[i] for i in peaks)
+    i = min(i for i in peaks if st[i] >= best - 0.02)
+    return {"recommended_K": rows[i]["K"], "extend_grid": i == len(rows) - 1 and len(rows) > 1}
+
+
+def split_k(k_total, ratio):
+    c, s = (float(x) for x in ratio.split(":"))
+    k1 = max(1, round(k_total * c / (c + s)))
+    return k1, max(1, k_total - k1)
+
+
+assert pick_k([{"K": 5, "stability": .6}, {"K": 10, "stability": .8}, {"K": 15, "stability": .7}, {"K": 20, "stability": .81}])["recommended_K"] == 10
+assert pick_k([{"K": 5, "stability": .5}, {"K": 10, "stability": .9}])["extend_grid"]
+assert split_k(30, "1:2") == (10, 20)
+
+
 def subsample(X, n, rng):
     return X if X.shape[1] <= n else X[:, np.sort(rng.choice(X.shape[1], n, replace=False))]
 
@@ -60,7 +83,8 @@ def main():
     p.add_argument("--ntc-key", required=True)
     p.add_argument("--case-key", default=None)
     p.add_argument("--layer", default=None)
-    p.add_argument("--stage", choices=["1", "2"], required=True)
+    p.add_argument("--stage", choices=["1", "2", "all"], required=True)
+    p.add_argument("--ratio", default="1:2", help="control:case split of the total K for --stage all")
     p.add_argument("--k1-grid", default="5,10,15,20,30,40")
     p.add_argument("--k1", type=int, help="chosen stage-1 K (required for --stage 2)")
     p.add_argument("--k2-grid", default="2,5,10,15,20,30")
@@ -89,6 +113,9 @@ def main():
     if a.stage == "1":
         grid = [int(k) for k in a.k1_grid.split(",")]
         result = {"stage": 1, "rows": sweep(X_ntc, grid, a.n_reps, a.epochs, a.seed, "stage1")}
+    elif a.stage == "all":
+        grid = [int(k) for k in a.k1_grid.split(",")]
+        result = {"stage": "all", "ratio": a.ratio, "rows": sweep(np.hstack([X_ntc, X_case]), grid, a.n_reps, a.epochs, a.seed, "all")}
     else:
         W_ntc, _, _ = nmf_gpu_minibatch(X_ntc, k=a.k1, epochs=a.epochs, batch_size=X_ntc.shape[1], seed=a.seed, tol=1e-6, return_H=False)
         H = pipeline_utils.solve_H_pi_then_cd(X_case, W_ntc, random_state=a.seed)
@@ -105,6 +132,11 @@ def main():
         result = {"stage": 2, "k1": a.k1, "control_rel_error": round(ctrl_err, 5), "case_rel_error": round(case_err, 5),
                   "residual_energy_fraction": round(resid_frac, 5), "rows": sweep(R, grid, a.n_reps, a.epochs, a.seed, "stage2")}
 
+    if result["rows"]:
+        result.update(pick_k(result["rows"]))
+        if a.stage == "all":
+            result["recommended_k1"], result["recommended_k2"] = split_k(result["recommended_K"], a.ratio)
+        print({k: v for k, v in result.items() if k.startswith(("recommended", "extend"))}, flush=True)
     path = out / f"kselect_stage{a.stage}.json"
     path.write_text(json.dumps(result, indent=2))
     print(f"wrote {path}")

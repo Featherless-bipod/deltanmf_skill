@@ -2,4 +2,7 @@
 *.json
 *_scz.py
 __pycache__/
-.ipynb_checkpoints/
+.ipynb_checkpoints/miniconda3/
+.DS_Store
+logs/
+.venv/

@@ -1,4 +1,4 @@
-"""CLI over deltanmf.api. Writes the same output files as example_scripts/run_*.py.
+"""CLI over deltanmf.api. Writes the same output files as arc/example_scripts/run_*.py.
 
 Usage:
   python scripts/run_deltanmf.py --mode twostage --h5ad data.h5ad --condition-key condition \
@@ -27,7 +27,9 @@ def main():
     p.add_argument("--ntc-key", required=True)
     p.add_argument("--case-key", default=None, help="default: all non-control cells are case")
     p.add_argument("--layer", default=None)
-    p.add_argument("--k1", type=int, required=True, help="stage-1 / control program count")
+    p.add_argument("--k1", type=int, help="stage-1 / control program count")
+    p.add_argument("--k-total", type=int, help="instead of --k1/--k2: total K, split by --ratio (twostage)")
+    p.add_argument("--ratio", default="1:2", help="control:case split for --k-total")
     p.add_argument("--k2", type=int, help="stage-2 / case-specific program count (twostage)")
     p.add_argument("--min-cells", type=int, default=10)
     p.add_argument("--fm", choices=["none", "scgpt", "transcriptformer"], default="none")
@@ -38,6 +40,16 @@ def main():
     p.add_argument("--hybrid-memory", action="store_true", help="memory-aware stage-2 solver (large case sets)")
     p.add_argument("--out", required=True)
     a = p.parse_args()
+    if a.k_total:
+        if a.mode == "onestage":
+            a.k1 = a.k_total
+        else:
+            c, s = (float(x) for x in a.ratio.split(":"))
+            a.k1 = max(1, round(a.k_total * c / (c + s)))  # same rule as select_k.split_k
+            a.k2 = max(1, a.k_total - a.k1)
+        print(f"K split: k1={a.k1} k2={a.k2}", flush=True)
+    if a.k1 is None:
+        p.error("need --k1 or --k-total")
     if a.mode == "twostage" and a.k2 is None:
         p.error("--mode twostage needs --k2")
 

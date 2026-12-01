@@ -11,7 +11,7 @@ import anndata as ad
 import numpy as np
 import scipy.sparse as sp
 
-CONTROL_PAT = re.compile(r"ntc|non.?target|control|ctrl|safe|negative|scramble|untreated|vehicle|dmso|mock|^wt$|wild.?type", re.I)
+CONTROL_PAT = re.compile(r"ntc|non.?target|control|ctrl|safe|negative|scramble|untreated|vehicle|dmso|mock|^wt$|wild.?type|^nt[_-]|^nt$", re.I)
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -39,6 +39,16 @@ def main():
                 "n_unique": int(len(vc)),
                 "counts": {k: int(v) for k, v in vc.items()},
                 "control_like_values": [k for k in vc.index if CONTROL_PAT.search(k)],
+            }
+        elif adata.obs[c].dtype == object or str(adata.obs[c].dtype) == "category":
+            # many labels (e.g. per-guide calls): summarize; derive a condition with scripts/make_condition.py
+            ctrl = [k for k in vc.index if all(CONTROL_PAT.search(g.strip()) for g in k.split(","))]
+            obs_cols[c] = {
+                "n_unique": int(len(vc)),
+                "top_counts": {k: int(v) for k, v in vc.head(10).items()},
+                "control_like_values": ctrl[:20],
+                "control_like_cells": int(vc[ctrl].sum()),
+                "multi_label_cells": int(vc[[k for k in vc.index if "," in k]].sum()),
             }
 
     var = np.asarray(adata.var_names).astype(str)
