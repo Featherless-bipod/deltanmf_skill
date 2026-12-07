@@ -16,6 +16,7 @@ Usage:
   python scripts/de.py --results R --h5ad D --groupby target --reference control --method ols --out DE_usage
 """
 import argparse
+import json
 import warnings
 from pathlib import Path
 
@@ -181,6 +182,7 @@ def main():
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    (out / "params.json").write_text(json.dumps(vars(a), indent=1))  # read by report.py
     results = {}
     if a.method in SCANPY:
         sc.tl.rank_genes_groups(adata, a.groupby, groups=groups, reference=a.reference, method=a.method, pts=True)

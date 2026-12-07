@@ -1,0 +1,17 @@
+{
+ "Specific_42": "Angiogenic / VEGF response (CALCRL, THBS1)",
+ "Specific_56": "CCM ∩ KLF2 + m6A writers (MESDC1, KRIT1, WTAP)",
+ "Specific_38": "NF-κB / CUL3 (metabolic → inflammatory)",
+ "Specific_23": "NuRD × AP-1 / ECM remodeling (CHD4, JUN, FOSL1)",
+ "Specific_28": "Cell cycle / sterol (CCND1, LDLR, CDK4)",
+ "Specific_4": "Endocytic cell cycle (DNM2, MYC, CLTC)",
+ "Specific_34": "Sterol biosynthesis / survival (HMGCR, BMX, FAS)",
+ "Specific_39": "Lipid ⇄ inflammation (SCD, IL6ST, ANGPTL4)",
+ "Specific_8": "Shear / KLF2 / 9p21-RAPGEF2",
+ "Specific_19": "Mature EC identity (APLN, ICAM2, EGFL7)",
+ "Specific_5": "Translation / ribosome",
+ "Specific_12": "Endocytosis / cargo sorting",
+ "Specific_32": "Cell-cycle progression",
+ "Specific_44": "Stress response / UPR",
+ "Specific_53": "Splicing / mRNA processing"
+}

@@ -1,6 +1,10 @@
 # DeltaNMF: A Two-Stage Neural NMF for Differential Gene Program Discovery
 A lightweight Python implementation of (1) single-stage neural NMF and (2) a two-stage case-control NMF that separates baseline (control) programs from case-specific programs, with optional foundation model–informed gene-similarity regularization.
 
+This repo can be used two ways:
+- **[Part 1: As an agent skill](#part-1-use-as-an-agent-skill-claude-code-codex-etc)**: an AI coding agent (Claude Code, Codex, ...) runs the whole analysis for you, from data inspection to post-hoc reports.
+- **[Part 2: Manually](#part-2-manual-use)**: call the `deltanmf` Python package yourself, starting from the example scripts.
+
 ---
 
 ## Overview
@@ -16,20 +20,129 @@ DeltaNMF is a neural-network reformulation of non-negative matrix factorization 
 - **Foundation-model regularization:** add a Laplacian penalty using precomputed gene–gene similarity (`S_E`) from scGPT or TranscriptFormer embeddings
 - **Two-stage case-control modeling:** explicitly separates *shifted usage of shared programs* from *emergence of novel case-specific programs*
 
+## Repository layout
+```
+deltanmf/          the DeltaNMF Python package (used by both parts)
+example_scripts/   Part 2: editable example scripts and notebook for manual use
+SKILL.md           Part 1: instructions the agent follows
+AGENTS.md          points non-Claude agents at SKILL.md; rules for changing the repo
+scripts/           Part 1: command-line tools the agent drives (also usable by hand)
+reference/         Part 1: post-hoc analysis guide for the agent
+resources/         test data (downloaded on first use) and foundation-model gene-similarity resources (both parts)
+requirements.txt   Python dependencies (both parts)
+```
 
-## Use as an agent skill (Claude Code, Codex, etc.)
+---
+
+# Part 1: Use as an agent skill (Claude Code, Codex, etc.)
 This repo is an [Agent Skill](https://agentskills.io): `SKILL.md` tells the agent how to inspect your `.h5ad`, choose one- vs two-stage, sweep K for each stage, and run DeltaNMF via `scripts/`.
 
+### Install
+**Easiest: let your agent install it.** Paste this into Claude Code (for Codex, replace `~/.claude/skills` with `~/.codex/skills`):
+```text
+Install the DeltaNMF agent skill: clone https://github.com/Featherless-bipod/deltanmf_skill with --depth 1
+into ~/.claude/skills/deltanmf (if it already exists, git pull instead), then run
+bash ~/.claude/skills/deltanmf/scripts/setup_env.sh and tell me whether it succeeded.
+If it fails on torch, rerun it with PYTHON=python3.11.
+```
+You may need to restart the agent before it picks up the new skill. You don't need to set up SLURM now: the first time a job submission is blocked, the agent shows you the settings it needs and asks before adding them (see [Cluster (SLURM) setup](#cluster-slurm-setup-for-claude-code)).
+
+**Or by hand:**
 ```bash
 # Claude Code
-git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.claude/skills/deltanmf
+git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill ~/.claude/skills/deltanmf
 # Codex
-git clone https://github.com/Featherless-bipod/deltanmf_skill ~/.codex/skills/deltanmf
+git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill ~/.codex/skills/deltanmf
 bash ~/.claude/skills/deltanmf/scripts/setup_env.sh   # isolated .venv with requirements.txt (or the Codex path)
 ```
 For any other agent, clone the repo and point the agent at `SKILL.md` (`AGENTS.md` already does this). Then ask, for example: *"Run DeltaNMF on data/screen.h5ad."*
 
+### What the agent does
+Following `SKILL.md`, the agent:
+1. **Inspects the data** (`scripts/inspect_data.py`): finds the control/case column, checks for raw counts, estimates memory. For Perturb-seq guide calls, it builds control/perturbed labels with `scripts/make_condition.py`.
+2. **Chooses one- or two-stage** based on whether there is a control/case split.
+3. **Chooses K1 and K2**, either from you or from a stability/error sweep (`scripts/select_k.py`).
+4. **Runs DeltaNMF** (`scripts/run_deltanmf.py`), locally or as a SLURM GPU job with run-time and memory estimates (`scripts/submit.py`).
+5. **Runs post-hoc analysis** on request: GSEA/ORA against GO or KEGG, differential expression, matching programs to perturbations (regulator identification, Mann-Whitney or limma) or DE signatures, UMAP/heatmap plots (see `reference/posthoc.md`).
+6. **Writes a summary** (`SUMMARY.md`) and an interactive explorer (`report.html`, `scripts/report.py`), and keeps a live process map of the plan (`pipeline.html` / `pipeline.md`).
+
+It asks you to confirm ambiguous choices (control label, case grouping) and the plan before any long run.
+
+### The interactive report
+`python scripts/report.py --deltanmf-outdir <outdir>` writes `<outdir>/report.html`, a single offline HTML file with three tabs:
+- **Summary:** the analysis goal and pipeline, key numbers, `SUMMARY.md`, a perturbation × program regulator map, program similarity, pathway themes, gene DE and figures.
+- **Programs:** for each program, its genes, cell states, regulators, ORA/GSEA and disease-signature hits.
+- **Genes:** for each gene, the programs it loads on, its DE and its expression across cell states.
+
+The **Data Inputs** table on the Summary tab lists every input the report understands: which ones fed this report, and where to get the rest.
+
+| input | from |
+|---|---|
+| W, H, run config | `results/` (`run_deltanmf.py`) |
+| expression, cell states | `data/*.h5ad` (`make_condition.py`) or `--h5ad` |
+| analysis summary | `SUMMARY.md` |
+| pipeline steps, K-selection chart | `pipeline.json` (`pipeline_map.py`), `kselect/*.json` (`select_k.py`) |
+| regulators (up to two tests) | `posthoc/stats*/usage_stats.csv` (`program_stats.py`, Mann-Whitney or limma), `posthoc/*/de_all.csv` on programs (`de.py --results`), or `--limma` |
+| pathways | `posthoc/enrich/*_ora.csv`, `*_gsea.csv` (`enrich.py`) |
+| disease signature | `posthoc/enrich_de/*.csv` (`enrich.py --de-csv`) |
+| gene DE | `posthoc/*/de_all.csv` on genes (`de.py`) |
+| figures | `figures/*.png` (`plots.py`) |
+| cNMF comparison | `posthoc/compare_cnmf/best_match.csv` |
+| curated program names | `--annotations` JSON (CAD example: `resources/annotations/cad_programs.json`) |
+| older runs | `--model-dir`, `--w-matrix`, `--h-matrix`, `--meta`, `--gene-de` |
+
+### Cluster (SLURM) setup for Claude Code
+Submitting jobs means the agent runs `python scripts/submit.py ...`, which calls `sbatch` itself, and then checks on jobs with `squeue` / `sacct`. Claude Code's defaults can get in the way:
+
+- **Permission prompts.** Each of these commands asks for approval unless it is allowed.
+- **The sandbox** (if you turned it on with `sandbox.enabled`) blocks the network and Unix-socket access that `sbatch` needs to reach the SLURM controller and munge. Typical errors: `Unable to contact slurm controller`, `munge ... Failed to connect`, or `Permission denied` when writing logs outside the project folder. Because `sbatch` runs *inside* `submit.py`, excluding `sbatch` alone is not enough. The `python scripts/submit.py` call itself has to run outside the sandbox.
+
+Add the rules to `.claude/settings.local.json` in the folder you launch Claude Code from (just you, this project), or to `~/.claude/settings.json` (all projects). Merge them into any existing `allow` / `excludedCommands` lists rather than replacing them:
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python scripts/submit.py *)",
+      "Bash(python scripts/submit.py *)",
+      "Bash(sbatch *)",
+      "Bash(squeue *)",
+      "Bash(sacct *)"
+    ]
+  },
+  "sandbox": {
+    "excludedCommands": [
+      ".venv/bin/python scripts/submit.py *",
+      "python scripts/submit.py *",
+      "sbatch *",
+      "squeue *",
+      "sacct *",
+      "scancel *"
+    ]
+  }
+}
+```
+- The `sandbox` block only matters if the sandbox is enabled. `excludedCommands` takes a command out of the sandbox but still goes through the permission prompts, so the `allow` rules are separate.
+- `scancel` is left out of `allow` on purpose, so cancelling a job still asks you first.
+- A sandbox exclusion only applies when *every* part of the command matches. A command chained as `source .venv/bin/activate && python scripts/submit.py ...`, or containing a `cd` or an output redirect, stays sandboxed. `SKILL.md` tells the agent to run `.venv/bin/python scripts/submit.py ...` as a standalone command for this reason.
+- Rule paths are written as the agent types them. If it runs the skill by absolute path (e.g. `python ~/.claude/skills/deltanmf/scripts/submit.py`), add that form too.
+- **Fallback that needs no configuration:** ask the agent to use `submit.py --dry-run`. It writes `<outdir>/logs/<job>.sbatch` without submitting, and you submit it yourself with `! sbatch <outdir>/logs/<job>.sbatch` in the Claude Code prompt.
+
+Other agents (Codex, etc.) have their own sandbox and approval settings. The same applies there: allow network access, or approve these commands outside the sandbox.
+
 ---
+
+# Part 2: Manual use
+
+### Install
+Clone the repo and install into a dedicated environment, not your base Python:
+```bash
+git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill deltanmf && cd deltanmf
+bash scripts/setup_env.sh        # creates .venv/ and installs requirements.txt
+source .venv/bin/activate
+```
+Or with conda: `conda create -n deltanmf python=3.11 && conda activate deltanmf && pip install -r requirements.txt`.
+
+The example dataset (`resources/test_data.h5ad`, ~100 MB, 1000 control + 1000 perturbed cells from an Engreitz lab Perturb-seq screen) is not in the clone. The example scripts and notebook download it from the GitHub release on first run, or fetch it with `python scripts/get_test_data.py`.
 
 ## Input
 DeltaNMF expects expression matrices in **genes × cells** orientation:
@@ -46,47 +159,60 @@ If you start from an `.h5ad`, `deltanmf/io.py::h5ad_to_npy(...)` will:
 
 ---
 ## Quickstart: One-Stage (Control-Only)
-Edit `arc/example_scripts/run_onestage.py` and set:
+Edit `example_scripts/run_onestage.py` and set:
 - `h5ad_path`
 - `out`
 - `ntc_key`, `condition_key`
-- resource choice (`scgpt` vs `transcriptformer`)
+- `USE_FM` and resource choice (`scgpt` vs `transcriptformer`)
 - `K`
 
 Then run:
 ```bash
-python arc/example_scripts/run_onestage.py
+python example_scripts/run_onestage.py
 ```
 
 If you're calling the API directly, stage-1 NTC fitting can run in either mode:
-- full-batch (default): `use_minibatch_ntc=False`
-- minibatch over cells: `use_minibatch_ntc=True` and `minibatch_size_ntc=40960` (or your preferred size)
+- full-batch: `use_minibatch_ntc=False` (what `run_onestage.py` uses)
+- minibatch over cells (API default): `use_minibatch_ntc=True` and `minibatch_size_ntc=40960` (or your preferred size)
 
 ## Quickstart: Two-Stage (Case-Control)
-Edit `arc/example_scripts/run_twostage.py` and set:
+Edit `example_scripts/run_twostage.py` and set:
 - `h5ad_path`
 - `out`
 - `ntc_key`, `condition_key`, and optionally `case_key`
-- resource choice (`scgpt` vs `transcriptformer`)
+- `USE_FM` and resource choice (`scgpt` vs `transcriptformer`). The script ships with `USE_FM = True`, which needs the [resources](#resources-scgpt-and-transcriptformer-gene-similarity) below; set it to `False` if you have not built them.
 - k values
 
 Then run:
 ```bash
-python arc/example_scripts/run_twostage.py
+python example_scripts/run_twostage.py
 ```
 
 Two-stage has the same stage-1 option:
 - full-batch baseline fitting: `stage1_use_minibatch_ntc=False`
-- minibatch baseline fitting: `stage1_use_minibatch_ntc=True` and `stage1_minibatch_size_ntc=40960`
+- minibatch baseline fitting (API default): `stage1_use_minibatch_ntc=True` and `stage1_minibatch_size_ntc=40960`
 
-**Running without foundation-model regularization** (`use_fm`, default `True`):
+Both example scripts write `.npy`, `.tsv` and `.csv` outputs to `resources/out/` by default. To list the top genes of each program:
+```bash
+python example_scripts/extract_top_program_genes.py resources/out --n-top 300   # writes resources/out/top_program_genes/
+```
+`example_scripts/example_notebook.ipynb` walks through the same steps interactively.
+
+**Command-line alternative:** `scripts/run_deltanmf.py` runs either mode without editing a script, for example:
+```bash
+python scripts/run_deltanmf.py --mode twostage --h5ad data.h5ad --condition-key condition --ntc-key NTC \
+    --k1 20 --k2 10 --out results/ [--fm scgpt|transcriptformer]
+```
+Run `python scripts/run_deltanmf.py --help` for all options.
+
+**Running without foundation-model regularization** (`use_fm`):
 
 Both `run_onestage_deltanmf` and `run_twostage_deltanmf` accept a `use_fm` flag. When `use_fm=False`, the FM Laplacian term is disabled entirely: `S_E` is never loaded, the gene set is not intersected with `S_E`'s gene list, and the solver runs plain (regularizer-free, aside from non-negativity) NMF / two-stage case-control NMF. Use this when you want a pure-data baseline, lack a precomputed `S_E`, or want to compare against the FM-regularized variant.
 
-- One-stage: `run_onestage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted.
-- Two-stage: `run_twostage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted; `stage1_rel_alpha`, `stage2_rel_alpha`, `stage2_rel_gamma` are ignored.
+- One-stage: `run_onestage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted. If `use_fm` is not given, it is turned on only when `rel_alpha > 0`.
+- Two-stage: `run_twostage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted; `stage1_rel_alpha`, `stage2_rel_alpha`, `stage2_rel_gamma` are ignored. The default is `use_fm=True`.
 
-Default (`use_fm=True`) preserves the existing behavior: `S_E` is loaded, genes are intersected with `S_E`'s gene list, and FM regularization is applied according to the `rel_alpha`/`rel_gamma` parameters.
+With `use_fm=True`, `S_E` is loaded, genes are intersected with `S_E`'s gene list, and FM regularization is applied according to the `rel_alpha`/`rel_gamma` parameters.
 
 **Stage-2 memory mode** (`stage2_use_hybrid_memory`, default `False`):
 
@@ -98,8 +224,10 @@ For large case matrices, set `stage2_use_hybrid_memory=True` to use a memory-awa
 
 The solver prints VRAM diagnostics at startup so you can see which tier was selected. Use this when your case matrix is large enough that the default solver OOMs.
 
+---
 
 ## Resources: scGPT and TranscriptFormer Gene Similarity
+*Applies to both parts: the skill's `--fm` option and the manual `USE_FM` / `use_fm` setting.*
 
 DeltaNMF’s optional regularization uses a gene–gene similarity matrix `S_E`, aligned to your dataset’s genes via a companion gene-order JSON.
 
@@ -116,6 +244,8 @@ After generation, place outputs at:
 
 - `resources/{}/S_E_relu.npy`
 - `resources/{}/genes_order.json`
+
+See `resources/README.md` for where to download the embeddings.
 
 
 ## Notes
@@ -150,4 +280,3 @@ This work is licensed under the Creative Commons Attribution-NonCommercial-Share
 
 ## Contact
 For questions and issues, please open a GitHub issue or contact the maintainers.
-

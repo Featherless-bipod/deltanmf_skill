@@ -37,6 +37,7 @@ Put everything for one analysis under a single `<outdir>` (ask the user where; d
   posthoc/     enrich/, enrich_de/, de/, de_usage/, stats/   (reference/posthoc.md)
   figures/     embeddings, heatmaps, overlap, volcano PNGs
   SUMMARY.md   final report (step 7)
+  report.html  interactive explorer of everything above (scripts/report.py, step 7)
 ```
 
 ## Process map (required)
@@ -153,6 +154,8 @@ python scripts/submit.py --scheduler local -- python scripts/run_deltanmf.py ...
 - `--gpu`: `auto` (smallest GPU in `--allowed-gpus` with enough memory), `cpu`, or one of t4, v100, a10, a5000, a6000, l4, l40s, a100-40, a100-80, h100, h200, b200. Ask the user what their cluster has. GRES names differ between clusters: pass `--gres gpu:<name>:1` if the default `gpu:<type>:1` is wrong.
 - Default walltime is 2× the estimate (at least 1 h), and default memory is 1.5× the RAM estimate. Override with `--time` and `--mem`.
 - When asked about run time or I/O, report the estimate JSON. `est_transfer_minutes` is only nonzero with `--data-remote` (the .h5ad still has to be copied up). The estimate is order-of-magnitude (FLOP count at 30% of peak). For a firmer number, time a `--max-iter 200` run and scale linearly to `--max-iter`. A `warning` field means the job will not fit: add `--minibatch-ntc --hybrid-memory` or subset genes/cells.
+- Run each submission as its own command, `.venv/bin/python scripts/submit.py ...`, with no `cd`, `&&` chain or redirect, so the user's permission and sandbox rules can match it.
+- **If submission is blocked** (a permission denial, a sandbox error, `Unable to contact slurm controller`, munge `Failed to connect`, `Operation not permitted`, or `Permission denied` on the log dir): do not retry in a loop or try to get around the sandbox. Show the user the settings snippet from README.md, section "Cluster (SLURM) setup for Claude Code", and offer to merge it into `.claude/settings.local.json` in their working folder (never replace existing lists). Retry only after they approve. If they decline, rerun with `--dry-run` and give them `! sbatch <outdir>/logs/<job>.sbatch` to submit it themselves.
 
 ### 5. Outputs (in `--out`)
 
@@ -175,7 +178,7 @@ top = {p: W[p].nlargest(20).index.tolist() for p in W.columns}
 
 Read `reference/posthoc.md` before running any of these. It has the commands, method choices, outputs and interpretation pitfalls for:
 - **Pathway matching:** GSEA/ORA against GO (default) or KEGG (smaller), `scripts/enrich.py`.
-- **Perturbation ↔ program matching:** `scripts/program_stats.py`.
+- **Perturbation ↔ program matching (regulator identification):** `scripts/program_stats.py`, Mann-Whitney (`mwu`, default) or limma moderated t (`--method limma`). Pick the method with the "Which test" table in `reference/posthoc.md` section 2.
 - **Differential expression** on genes or program usage: Wilcoxon, t-test, multivariable regression (OLS with covariates), logistic likelihood-ratio test, permutation t-test. `scripts/de.py`.
 - **Matching programs to a DE / disease signature:** `scripts/enrich.py --de-csv`.
 - **Plots:** UMAP/t-SNE/PCA, usage heatmaps, program overlap, volcano. `scripts/plots.py`.
@@ -185,9 +188,18 @@ Read `reference/posthoc.md` before running any of these. It has the commands, me
 Write `<outdir>/SUMMARY.md`, mark `report` done in the process map, and show the user the final map plus the summary. The summary should contain:
 - **Data and decisions:** cells and genes used, control/case definition, mode, K1/K2 and how they were chosen, run flags.
 - **Programs:** one line per program with its top ~10 genes and best pathway hit, if enrichment was run. List `case_*` programs first.
-- **Perturbation hits:** top groups per program (program_stats), and baseline programs whose usage shifts in the cases.
+- **Perturbation hits:** top groups (candidate regulators) per program from program_stats, naming the method, reference and FDR column used, and baseline programs whose usage shifts in the cases.
 - **Files:** an index of the outputs written (follow the layout above), each with a one-line description.
 - **Caveats:** small control group, weak case signal (`case_rel_error ≈ control_rel_error`), redundant programs, and quick-test runs (`--max-iter` below the default).
+
+Then build the interactive explorer, a single offline HTML file:
+```bash
+python scripts/report.py --deltanmf-outdir <outdir> [--annotations <program_names.json>]   # writes <outdir>/report.html
+```
+- It reads everything in the output layout above: W/H, the .h5ad in `data/`, `SUMMARY.md`, `pipeline.json`, K sweeps, `posthoc/` results and `figures/*.png`. Panels with no data are left out.
+- Its Summary tab has a **Data Inputs** table listing every input it used and every one it could still use. Point the user to that table; adding a missing input (for example running enrich.py or program_stats.py) and rerunning report.py adds its panels.
+- Regulator panels show up to two regulator tables: program_stats limma runs first, then de.py `--results` runs, then program_stats Mann-Whitney runs. To show both program_stats methods, write the second run to its own folder, e.g. `--out <outdir>/posthoc/stats_limma`.
+- Rerun report.py after any later post-hoc step, so the report stays current.
 
 ## Rules
 

@@ -1,8 +1,12 @@
 *.npy
 *.json
+!resources/annotations/*.json
 *_scz.py
 __pycache__/
-.ipynb_checkpoints/miniconda3/
+.ipynb_checkpoints/
+miniconda3/
 .DS_Store
 logs/
 .venv/
+resources/test_data.h5ad
+resources/*.part

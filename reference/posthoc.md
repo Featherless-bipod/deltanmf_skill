@@ -9,7 +9,7 @@ python scripts/pipeline_map.py set <outdir> enrich_go --label "GSEA/ORA vs GO" -
 
 ## Contents
 1. Pathway matching (GSEA / ORA)
-2. Matching programs to perturbations
+2. Matching programs to perturbations (regulator identification)
 3. Differential expression (genes or program usage)
 4. Matching programs to a DE / disease signature
 5. Plots
@@ -26,21 +26,39 @@ python scripts/enrich.py --results R --out <outdir>/posthoc/enrich [--library GO
 - **ORA** tests the top `--top-n` genes (300 by default) against all genes in W as background, using `Adjusted P-value`. It is more sensitive to the top-N cutoff. Report it alongside GSEA, not instead of it.
 - Outputs: `<library>_{gsea,ora}.csv` (every term, with a `Program` column) and `*_top5.csv` (summary per program). Enrichr libraries need internet access.
 
-## 2. Matching programs to perturbations: which guide drives which program?
+## 2. Matching programs to perturbations (regulator identification): which target drives which program?
 
 ```bash
 python scripts/program_stats.py --results R --h5ad D --groupby target --control control --out <outdir>/posthoc/stats \
-    [--split-multi] [--min-cells 10] [--top-cells 50]
+    [--method mwu|limma] [--reference control|others] [--split-multi] [--min-cells 10] [--top-cells 50]
 ```
-- For each group and program: mean usage, `log2fc` against the reference, a Mann-Whitney p-value, and BH `fdr`.
-- **Reference.** `baseline_*` programs are compared with control cells. `case_*` programs are compared with the other non-control cells, because control cells were never fit on them.
+- For each group and program: mean usage, `diff` (group mean − reference mean), `log2fc`, `t` (limma only), a p-value, BH `fdr` across all group × program tests, and `fdr_within_group` (BH across programs within one group, the limma/CAD convention).
+- A target whose knockdown significantly shifts a program is a candidate **regulator** of that program.
 - **Groups.** `--groupby target` (from make_condition.py) groups cells per gene. `--groupby called_guides --split-multi` gives per-guide results. With `--split-multi`, a cell with `nt_g1,TTN_g1` also counts as control, so prefer `target` for clean controls.
-- **Outputs:**
-  - `usage_stats.csv`: long table.
-  - `usage_log2fc.csv`: groups × programs, ready for a heatmap.
-  - `top_groups_per_program.csv`: up to 3 up-used groups per program at FDR ≤ 0.05.
-  - `top_cells_groups.csv`: the groups of each program's top-usage cells (the counting approach from the old notebook).
-- For covariate-adjusted or permutation tests on usage, use `de.py --results` (section 3).
+
+**Reference.**
+- `case_*` programs are always compared with the other non-control cells, because control cells were never fit on them (their usage is 0 by construction).
+- `baseline_*` programs: `--reference control` (default) compares with control cells, which answers "does this knockdown change the program compared with unperturbed cells?". `--reference others` compares with the other perturbed cells, which answers "is this target special among all knockdowns?". It also cancels effects shared by every perturbation, such as a general response to CRISPR or to cutting.
+
+**Which test** (`--method`):
+
+| situation | use | why |
+|---|---|---|
+| default, exploratory, or usage is skewed or zero-heavy (many cells near 0 in a program) | `mwu` (Mann-Whitney) | rank-based, so a few extreme cells cannot drive the result; makes no assumption about the usage distribution |
+| the user wants the size of the shift as a mean difference (`diff`, `t`), or wants to compare with a limma analysis or the DeltaNMF CAD paper | `limma` | a linear model on the mean difference, the standard in Perturb-seq regulator screens |
+| many small groups (about 20–50 cells each) | `limma` | eBayes shrinks each program's variance toward the average across programs, which stabilizes small-group tests |
+| reproduce the CAD regulator analysis | `--method limma --reference others --min-cells 20`, read `fdr_within_group` | the original R script's design: one target vs all other targets, BH within each target |
+| covariates (batch, depth) or a permutation test are needed | `de.py --results` (section 3) | program_stats has no covariates |
+
+- If `mwu` and `limma` disagree on a hit, check whether a few extreme cells drive the mean (limma hit, no mwu hit) or a broad, small shift drives the ranks (mwu hit, no limma hit). Report both.
+- Report `fdr` by default. `fdr_within_group` is less strict (it ignores the number of targets), so name it when you use it.
+- Neither test models donor or batch: each cell counts as independent, so with many cells, p-values are very small. Rank hits by effect size (`diff`, `log2fc`) as well as by FDR.
+
+**Outputs:**
+- `usage_stats.csv`: long table.
+- `usage_log2fc.csv`: groups × programs, ready for a heatmap.
+- `top_groups_per_program.csv`: up to 3 up-used groups per program at FDR ≤ 0.05 (the top regulators).
+- `top_cells_groups.csv`: the groups of each program's top-usage cells (the counting approach from the old notebook).
 
 ## 3. Differential expression
 
