@@ -12,15 +12,16 @@ All paths below are relative to this skill's folder.
 
 ## Setup (once)
 
-Always install into a dedicated environment, never the user's base Python: the pinned numpy that torch, scanpy and gseapy need often clashes with what is already installed.
+Always install into a dedicated environment, never the user's base Python: the pinned numpy that torch, scanpy and gseapy need often clashes with what is already installed. The setup script's venv reuses packages the user already has, so it only downloads what is missing.
 ```bash
-bash scripts/setup_env.sh            # creates .venv/ in the skill folder, installs requirements.txt, runs pip check
+bash scripts/setup_env.sh            # creates .venv/ (reusing installed packages), installs only missing requirements, runs pip check
 source .venv/bin/activate            # do this before every command below
 ```
 - If `.venv/` already exists, just activate it. Rerunning the setup script is safe.
 - If the setup script fails on torch (no wheel for the newest Python), rerun it with an older interpreter: `PYTHON=python3.11 bash scripts/setup_env.sh`.
-- If `pip check` reports a conflict, show it to the user. Do not "fix" it by installing into base Python.
-- If the user prefers conda, create the environment with conda (`conda create -n deltanmf python=3.11`), activate it, and run `pip install -r requirements.txt`.
+- To reuse a conda env's packages, create the venv from that env's Python: `PYTHON=$(conda run -n <env> which python) bash scripts/setup_env.sh`.
+- If `pip check` reports a conflict, or the skill breaks after the user upgrades packages in their own environment, rerun the setup script. If that does not fix it, delete `.venv/` and rerun with `ISOLATED=1 bash scripts/setup_env.sh`: a fresh venv that ignores installed packages (downloads everything). Never "fix" a conflict by installing into base Python.
+- If the setup script prints `cuda False` on a GPU machine, the reused torch is a CPU build: rerun with `ISOLATED=1`.
 
 A CUDA GPU is optional but much faster. Without one, everything runs on CPU. On a cluster, run the setup script once on a GPU node, or on a login node with the same CUDA. `submit.py` activates `.venv/` in the job automatically.
 

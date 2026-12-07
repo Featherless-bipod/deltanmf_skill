@@ -53,7 +53,7 @@ You may need to restart the agent before it picks up the new skill. You don't ne
 git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill ~/.claude/skills/deltanmf
 # Codex
 git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill ~/.codex/skills/deltanmf
-bash ~/.claude/skills/deltanmf/scripts/setup_env.sh   # isolated .venv with requirements.txt (or the Codex path)
+bash ~/.claude/skills/deltanmf/scripts/setup_env.sh   # .venv that reuses installed packages, downloads only missing ones (or the Codex path)
 ```
 For any other agent, clone the repo and point the agent at `SKILL.md` (`AGENTS.md` already does this). Then ask, for example: *"Run DeltaNMF on data/screen.h5ad."*
 
@@ -137,10 +137,12 @@ Other agents (Codex, etc.) have their own sandbox and approval settings. The sam
 Clone the repo and install into a dedicated environment, not your base Python:
 ```bash
 git clone --depth 1 https://github.com/Featherless-bipod/deltanmf_skill deltanmf && cd deltanmf
-bash scripts/setup_env.sh        # creates .venv/ and installs requirements.txt
+bash scripts/setup_env.sh        # creates .venv/ and installs only the requirements you don't already have
 source .venv/bin/activate
 ```
-Or with conda: `conda create -n deltanmf python=3.11 && conda activate deltanmf && pip install -r requirements.txt`.
+The venv reuses packages already installed in the Python that creates it, so nothing is downloaded twice; anything new goes into `.venv/`, never into your base environment.
+- To reuse a conda env: `PYTHON=$(conda run -n myenv which python) bash scripts/setup_env.sh`.
+- To get a fully fresh environment instead (if a package you already have conflicts, or torch is a CPU build on a GPU machine), delete `.venv/` and run `ISOLATED=1 bash scripts/setup_env.sh`.
 
 The example dataset (`resources/test_data.h5ad`, ~100 MB, 1000 control + 1000 perturbed cells from an Engreitz lab Perturb-seq screen) is not in the clone. The example scripts and notebook download it from the GitHub release on first run, or fetch it with `python scripts/get_test_data.py`.
 
